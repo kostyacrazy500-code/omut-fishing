@@ -75,10 +75,13 @@ export async function POST(request: Request) {
     };
     const saved = await commerce.messages.create(message);
     // Push the message to the Telegram admin after the response is sent; never fail the form.
-    after(() => {
-      notifyContactMessage(saved).catch((error) => {
+    // Return the promise so after() keeps the serverless invocation alive until delivery is done.
+    after(async () => {
+      try {
+        await notifyContactMessage(saved);
+      } catch (error) {
         console.error('[telegram] contact notification failed', error);
-      });
+      }
     });
     const body: ApiResult<{ message: ContactMessage }> = { ok: true, data: { message: saved } };
     return NextResponse.json(body, { status: 201 });

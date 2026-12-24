@@ -79,10 +79,13 @@ export async function POST(request: Request) {
     const saved = await commerce.orders.create(order);
     const payment = await commerce.payments.createPayment(saved);
     // Push the order to the Telegram admin after the response is sent; never fail checkout.
-    after(() => {
-      notifyOrderCreated(saved).catch((error) => {
+    // Return the promise so after() keeps the serverless invocation alive until delivery is done.
+    after(async () => {
+      try {
+        await notifyOrderCreated(saved);
+      } catch (error) {
         console.error('[telegram] order notification failed', error);
-      });
+      }
     });
 
     return NextResponse.json(
