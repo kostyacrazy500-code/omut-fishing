@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowUpRight, Info } from 'lucide-react';
 import { Hero } from '@/components/home/Hero';
-import { LiveStage } from '@/components/home/LiveStage';
 import { MethodCards } from '@/components/home/MethodCards';
 import { LabShowcase } from '@/components/home/LabShowcase';
 import { ToolsSection } from '@/components/home/ToolsSection';
@@ -34,7 +33,6 @@ export default function HomePage() {
     <>
       <JsonLd data={[WEBSITE_JSON_LD, ORGANIZATION_JSON_LD]} />
       <Hero />
-      <LiveStage />
       <MethodCards />
 
       {/* Editor picks */}

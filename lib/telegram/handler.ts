@@ -49,12 +49,10 @@ export interface TelegramUpdate {
   callback_query?: TelegramCallbackQuery;
 }
 
-const MAX_REQUESTS_SHOWN = 10;
-
 const HELP_TEXT = [
   '🎣 <b>OMUT · бот заявок</b>',
   '',
-  'Сюда приходят заказы и обращения с сайта OMUT.',
+  'Сюда приходят заказы и обращения с сайта OMUT — каждый отдельным сообщением.',
   '',
   '<b>Команды</b>',
   '/start — подключить бота и стать администратором (только при первом запуске)',
@@ -108,19 +106,12 @@ async function safeClearKeyboard(chatId: number, messageId: number): Promise<voi
 }
 
 /**
- * Sends a header and up to `limit` request cards (newest first) with "Обработано" buttons.
+ * Sends each request as its own message (newest first) with an "Обработано" button.
+ * No header or summary message is sent, so every order/request reads as a standalone card.
  * Sequential on purpose so the cards keep their order; send failures are logged, not thrown.
  */
-async function deliverRequests(chatId: number, pending: BotRequest[], limit = MAX_REQUESTS_SHOWN): Promise<void> {
-  if (pending.length === 0) return;
-  const shown = pending.slice(0, limit);
-  const rest = pending.length - shown.length;
-  const header =
-    rest > 0
-      ? `📥 <b>Новые заявки</b> — ${pending.length}\nПоказываю ${shown.length}; остальные появятся здесь после отметки «Обработано».`
-      : `📥 <b>Новые заявки</b> — ${pending.length}`;
-  await trySend(chatId, header);
-  for (const request of shown) {
+async function deliverRequests(chatId: number, pending: BotRequest[]): Promise<void> {
+  for (const request of pending) {
     await trySend(chatId, request.html, { reply_markup: doneKeyboard(request.id) });
   }
 }
@@ -147,10 +138,7 @@ async function claimOrGreet(from: TelegramUser, chatId: number): Promise<void> {
     const intro = [
       `✅ <b>Готово, ${escapeHtml(admin.firstName)}!</b>`,
       '',
-      'Вы — администратор заявок OMUT. Заказы и обращения с сайта теперь приходят в этот чат.',
-      pending.length > 0
-        ? `\n📥 В очереди уже ${pending.length} — отправляю их ниже.`
-        : '\nНовых заявок пока нет.',
+      'Вы — администратор заявок OMUT. Каждый новый заказ и каждое обращение с сайта теперь приходят сюда отдельным сообщением.',
       '',
       '<b>Команды</b>',
       '/requests — новые заявки · /status — сводка · /help — помощь',
@@ -169,7 +157,7 @@ async function claimOrGreet(from: TelegramUser, chatId: number): Promise<void> {
       [
         `👋 <b>С возвращением, ${escapeHtml(admin.firstName)}!</b>`,
         '',
-        'Вы уже администратор этого бота. Заявки с сайта приходят сюда автоматически.',
+        'Вы уже администратор этого бота. Заявки с сайта приходят сюда автоматически, каждая отдельным сообщением.',
         '/requests — новые заявки · /status — сводка · /help — помощь',
       ].join('\n'),
     );

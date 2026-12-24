@@ -130,74 +130,15 @@ await check('Главная: hero и секции отрисованы', async (
   await capture(page, 'home-desktop.jpg');
 });
 
-await check('Главная: Live 3D-акватория — модели плавают, ловятся кликом и попадают в корзину', async () => {
+await check('Главная: без плавающих рыбок и 3D-объектов — только контент', async () => {
   await autoScroll(page);
-  const live = page.locator('#live');
-  await live.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  const canvas = live.locator('canvas');
-  await canvas.waitFor({ state: 'visible', timeout: 25000 });
-  await page.waitForTimeout(1800);
-  const box = await canvas.boundingBox();
-  assert(box && box.width >= 1200 && box.height >= 760, `canvas акватории не на весь экран: ${JSON.stringify(box)}`);
-  const gl = await canvas.evaluate((c) => {
-    const ctx = c.getContext('webgl2') || c.getContext('webgl');
-    return ctx ? ctx.getParameter(ctx.VERSION) : null;
-  });
-  assert(gl, 'WebGL-контекст акватории не создан');
-
-  // Модели движутся по экрану: сравниваем композитные кадры canvas (toDataURL у WebGL без
-  // preserveDrawingBuffer всегда возвращает пустой буфер, поэтому снимаем элемент целиком).
-  const grab = () => canvas.screenshot({ type: 'png' });
-  let a = Buffer.alloc(0);
-  let b = Buffer.alloc(0);
-  let tries = 0;
-  do {
-    a = await grab();
-    await page.waitForTimeout(500);
-    b = await grab();
-    tries += 1;
-  } while (a.equals(b) && tries < 8);
-  assert(!a.equals(b), 'модели в акватории не двигаются');
-
-  // Режим «Приманивать» переключается и притягивает модели к курсору
-  const lure = live.getByRole('button', { name: 'Приманивать' });
-  await lure.click();
-  assert((await lure.getAttribute('aria-pressed')) === 'true', 'режим «Приманивать» не включился');
-
-  // Ловим модель прямым кликом по сцене: сканируем сетку точек, пока не попадём в hit-proxy
-  const card = live.locator('.live-card');
-  let caught = false;
-  outer: for (let gy = 0; gy < 5; gy += 1) {
-    for (let gx = 0; gx < 8; gx += 1) {
-      const x = box.x + 110 + gx * ((box.width - 220) / 7);
-      const y = box.y + 170 + gy * ((box.height - 400) / 4);
-      await page.mouse.click(x, y);
-      await page.waitForTimeout(130);
-      if (await card.isVisible()) {
-        caught = true;
-        break outer;
-      }
-    }
-  }
-  assert(caught, 'не удалось поймать модель кликом по сцене');
-  const firstCatch = (await card.innerText()).replace(/\s+/g, ' ');
-  assert(/₽/.test(firstCatch) && /В корзину/i.test(firstCatch), 'карточка улова без цены или кнопки: ' + firstCatch.slice(0, 120));
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: path.join(OUT, 'live-3d-desktop.jpg'), type: 'jpeg', quality: 88 });
-  console.log('       сохранено docs/screenshots/live-3d-desktop.jpg');
-
-  // Чип выбирает конкретный товар, кнопка в карточке кладёт его в корзину
-  await live.getByRole('button', { name: /Shad Pulse 90 SP/ }).click();
-  await page.waitForTimeout(300);
-  const cardText = (await card.innerText()).replace(/\s+/g, ' ');
-  assert(cardText.includes('Shad Pulse 90 SP') && cardText.includes('1 690 ₽'), 'карточка чипа: ' + cardText.slice(0, 160));
-  const before = await cartCount(page);
-  await card.getByRole('button', { name: /В корзину/ }).click();
-  await page.getByText('Добавлено в корзину').first().waitFor({ state: 'visible', timeout: 5000 });
-  assert((await cartCount(page)) === before + 1, 'счётчик корзины не увеличился после улова');
-  await live.getByRole('button', { name: 'Закрыть карточку улова' }).click();
-  await card.waitFor({ state: 'hidden', timeout: 4000 });
-  await noOverflow(page, '/ (live)');
+  assert((await page.locator('#live').count()) === 0, 'на главной остался блок #live');
+  assert((await page.locator('main canvas').count()) === 0, 'на главной остался WebGL-canvas');
+  const floaty = await page.evaluate(
+    () => [...document.querySelectorAll('main *')].filter((el) => /floaty|bounce/.test(getComputedStyle(el).animationName)).length,
+  );
+  assert(floaty === 0, `на главной остались плавающие элементы: ${floaty}`);
+  await noOverflow(page, '/ (без 3D)');
 });
 
 await check('Каталог: фильтры и сетка товаров', async () => {
@@ -368,25 +309,11 @@ await check('Мобильная главная: нет горизонтальн�
   await capture(mpage, 'home-mobile.jpg');
 });
 
-await check('Мобильная Live 3D-акватория: canvas на весь экран, чип открывает карточку', async () => {
-  const live = mpage.locator('#live');
-  await live.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  const canvas = live.locator('canvas');
-  await canvas.waitFor({ state: 'visible', timeout: 25000 });
-  await mpage.waitForTimeout(1800);
-  const box = await canvas.boundingBox();
-  assert(box && box.width >= 380 && box.height >= 780, `canvas на mobile: ${JSON.stringify(box)}`);
-  await noOverflow(mpage, '/ (live)');
-  await live.getByRole('button', { name: /Helix 4000/ }).click();
-  const card = mpage.locator('.live-card');
-  await card.waitFor({ state: 'visible', timeout: 5000 });
-  assert((await card.innerText()).includes('Helix 4000'), 'карточка улова на mobile без Helix 4000');
-  await mpage.waitForTimeout(700);
-  await mpage.screenshot({ path: path.join(OUT, 'live-3d-mobile.jpg'), type: 'jpeg', quality: 88 });
-  console.log('       сохранено docs/screenshots/live-3d-mobile.jpg');
-  await noOverflow(mpage, '/ (live, карточка)');
-  await live.getByRole('button', { name: 'Закрыть карточку улова' }).click();
-  await card.waitFor({ state: 'hidden', timeout: 4000 });
+await check('Мобильная главная: нет плавающих 3D-элементов и горизонтального скролла', async () => {
+  await autoScroll(mpage);
+  assert((await mpage.locator('#live').count()) === 0, 'на мобильной главной остался блок #live');
+  assert((await mpage.locator('main canvas').count()) === 0, 'на мобильной главной остался WebGL-canvas');
+  await noOverflow(mpage, '/ (mobile)');
 });
 
 await check('Мобильное меню: открывается и ведёт в каталог', async () => {
@@ -438,23 +365,9 @@ await check('reduced-motion: без Lenis и скрытых Reveal-блоков'
   assert(info.hidden === 0, `скрытых блоков: ${info.hidden}`);
 });
 
-await check('reduced-motion: Live 3D-акватория статична, но товар поймать можно', async () => {
-  const live = rpage.locator('#live');
-  await live.evaluate((el) => el.scrollIntoView({ block: 'start' }));
-  const canvas = live.locator('canvas');
-  await canvas.waitFor({ state: 'visible', timeout: 25000 });
-  await rpage.waitForTimeout(1500);
-  const grab = () => canvas.screenshot({ type: 'png' });
-  const a = await grab();
-  await rpage.waitForTimeout(700);
-  const b = await grab();
-  assert(a.equals(b), 'при reduced-motion модели продолжают двигаться');
-  assert((await live.locator('.live-sweep').count()) === 0, 'декоративный луч остался при reduced-motion');
-  await live.getByRole('button', { name: /Cyclone 12/ }).click();
-  const card = live.locator('.live-card');
-  await card.waitFor({ state: 'visible', timeout: 5000 });
-  assert((await card.innerText()).includes('Cyclone 12'), 'карточка улова при reduced-motion без Cyclone 12');
-  await live.getByRole('button', { name: 'Закрыть карточку улова' }).click();
+await check('reduced-motion: главная без плавающих 3D-объектов и canvas', async () => {
+  assert((await rpage.locator('#live').count()) === 0, 'при reduced-motion остался блок #live');
+  assert((await rpage.locator('main canvas').count()) === 0, 'при reduced-motion остался WebGL-canvas');
 });
 
 await Promise.all([desktop.close(), clean.close(), mobile.close(), reduced.close()]);

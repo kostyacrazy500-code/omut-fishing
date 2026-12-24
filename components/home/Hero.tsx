@@ -1,7 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowDown, ArrowRight, ArrowUpRight } from 'lucide-react';
-import { HeroObject } from './HeroObject';
 import { DepthScale } from '@/components/ui/Decor';
 import { catalogStats } from '@/lib/products';
 import { plural } from '@/lib/format';
@@ -35,10 +34,7 @@ export function Hero() {
         {/* top meta row */}
         <div className="flex items-start justify-between gap-4">
           <p className="eyebrow text-mint/85">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-signal opacity-70" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-signal" />
-            </span>
+            <span className="relative inline-flex h-2 w-2 rounded-full bg-signal" aria-hidden="true" />
             Концепт-проект · снасти для тех, кто слышит глубину
           </p>
           <p className="mono hidden text-right text-[10px] uppercase leading-relaxed tracking-[0.2em] text-fog/45 md:block">
@@ -48,15 +44,15 @@ export function Hero() {
           </p>
         </div>
 
-        <div className="grid flex-1 items-center gap-10 pt-10 lg:grid-cols-12 lg:pt-6">
-          <div className="lg:col-span-8 xl:col-span-7">
+        <div className="flex flex-1 items-center pt-10 lg:pt-6">
+          <div className="max-w-[900px]">
             <h1 className="display-hero text-fog">
               <span className="block">Читай</span>
               <span className="block">
                 воду<span className="text-signal">.</span>
               </span>
             </h1>
-            <div className="mt-7 grid max-w-[660px] gap-7 md:grid-cols-[1fr_auto] md:items-end">
+            <div className="mt-7 max-w-[680px]">
               <p className="lead text-fog/72">
                 Вода не врёт: она рассказывает о рельефе, течении и рыбе — если знать, чем слушать. Мы собрали
                 снасти, 3D-лабораторию и инструменты, которые помогают услышать этот разговор.
@@ -69,12 +65,6 @@ export function Hero() {
               <Link href="/catalog" className="btn btn-ghost btn-lg">
                 Открыть каталог <ArrowUpRight size={17} aria-hidden="true" />
               </Link>
-            </div>
-          </div>
-
-          <div className="relative hidden justify-center lg:col-span-4 lg:flex xl:col-span-5 xl:justify-end">
-            <div className="animate-[floaty_8s_ease-in-out_infinite] motion-reduce:animate-none">
-              <HeroObject />
             </div>
           </div>
         </div>
@@ -100,7 +90,7 @@ export function Hero() {
 
         <div className="pointer-events-none absolute bottom-[196px] right-6 hidden items-center gap-3 lg:flex">
           <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-fog/45">Погружение</span>
-          <ArrowDown size={14} className="animate-bounce text-signal" style={{ animationDuration: '2.4s' }} aria-hidden="true" />
+          <ArrowDown size={14} className="text-signal" aria-hidden="true" />
         </div>
       </div>
 

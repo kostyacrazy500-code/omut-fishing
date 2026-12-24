@@ -131,6 +131,10 @@ export async function updateBotState<T>(mutator: (draft: BotState) => T | Promis
     const value = await mutator(draft);
     draft.requests = draft.requests.slice(0, MAX_STORED_REQUESTS);
     draft.updatedAt = new Date().toISOString();
+    // Vercel Blob returns weak ETags (`W/"…"`) in production, and the Blob API rejects them
+    // as `ifMatch` values with "Precondition failed: ETag mismatch." Only send the condition
+    // for strong ETags; without one the write is last-write-wins, which is fine for this bot.
+    const strongEtag = etag && !etag.startsWith('W/') ? etag : undefined;
     try {
       await put(BLOB_PATHNAME, JSON.stringify(draft), {
         access: 'private',
@@ -138,7 +142,7 @@ export async function updateBotState<T>(mutator: (draft: BotState) => T | Promis
         allowOverwrite: true,
         contentType: 'application/json',
         cacheControlMaxAge: 60,
-        ...(etag ? { ifMatch: etag } : {}),
+        ...(strongEtag ? { ifMatch: strongEtag } : {}),
       });
       return { state: draft, value };
     } catch (error) {
