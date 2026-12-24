@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { getCommerce } from '@/lib/commerce';
 import { priceCart } from '@/lib/commerce/pricing';
 import {
@@ -8,9 +8,12 @@ import {
   validatePromoCode,
 } from '@/lib/commerce/validate';
 import type { ApiResult, OrderRecord } from '@/lib/commerce/types';
+import { notifyOrderCreated } from '@/lib/telegram/notify';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// Leaves room for the post-response Telegram notification scheduled with after().
+export const maxDuration = 30;
 
 function generateOrderId(): string {
   const now = new Date();
@@ -75,6 +78,12 @@ export async function POST(request: Request) {
 
     const saved = await commerce.orders.create(order);
     const payment = await commerce.payments.createPayment(saved);
+    // Push the order to the Telegram admin after the response is sent; never fail checkout.
+    after(() => {
+      notifyOrderCreated(saved).catch((error) => {
+        console.error('[telegram] order notification failed', error);
+      });
+    });
 
     return NextResponse.json(
       { ok: true, data: { order: saved, payment } } satisfies ApiResult<{ order: OrderRecord; payment: typeof payment }>,

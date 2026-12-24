@@ -79,6 +79,39 @@ vercel --prod
 
 `NEXT_PUBLIC_SITE_URL` влияет на `metadataBase`, canonical, `sitemap.xml`, `robots.txt` и JSON-LD, поэтому после смены домена нужен повторный деплой.
 
+### Telegram-бот заявок на Vercel
+
+Бот `@omut_adminbot` работает как обычный Route Handler: Telegram вызывает `POST /api/telegram/webhook`, а состояние (`admin` и очередь заявок) хранится в приватном Vercel Blob. Отдельный сервер не нужен.
+
+1. Создайте приватный Blob store и подключите его к проекту (появятся `BLOB_STORE_ID` и OIDC-доступ):
+
+```bash
+vercel storage create omut-bot-state --type blob --access private
+vercel storage connect omut-bot-state --yes
+```
+
+2. Добавьте секреты в Production и задеплойте:
+
+```bash
+printf '%s' '<токен от @BotFather>' | vercel env add TELEGRAM_BOT_TOKEN production
+printf '%s' '<длинная случайная строка>' | vercel env add TELEGRAM_WEBHOOK_SECRET production
+vercel --prod
+```
+
+В PowerShell значения передаются так: `'<значение>' | vercel env add ИМЯ production`.
+
+3. Зарегистрируйте вебхук (тот же секрет — в `secret_token`):
+
+```bash
+curl -X POST "https://api.telegram.org/bot<ТОКЕН>/setWebhook" \
+  -d "url=https://<ваш-домен>/api/telegram/webhook" \
+  -d "secret_token=<СЕКРЕТ>" \
+  -d 'allowed_updates=["message","callback_query"]'
+curl "https://api.telegram.org/bot<ТОКЕН>/getWebhookInfo"
+```
+
+Проверка: `GET https://<ваш-домен>/api/telegram/webhook` → `{ "ok": true, "service": "omut-telegram-bot", "configured": true }`. После деплоя откройте бота и отправьте `/start` — первый написавший становится администратором. Токен и секрет не коммитятся; при утечке перевыпустите токен в `@BotFather` и обновите `TELEGRAM_BOT_TOKEN` + `setWebhook`.
+
 ---
 
 ## Скрипты
@@ -157,6 +190,8 @@ PACKSHOT_BASE=http://localhost:3100 npm run render:packshots   # снять с �
 | `POST /api/orders` | Создание демо-заказа |
 | `GET /api/orders/[id]` | Получение заказа по публичному номеру |
 | `POST /api/contact` | Отправка обращения из формы контактов |
+| `GET /api/telegram/webhook` | Health-check Telegram-бота |
+| `POST /api/telegram/webhook` | Вебхук Telegram Bot API (требует секрет в заголовке) |
 
 Все обработчики — `runtime = 'nodejs'`, `dynamic = 'force-dynamic'`.
 
@@ -174,6 +209,7 @@ PACKSHOT_BASE=http://localhost:3100 npm run render:packshots   # снять с �
 | 3D | Three.js 0.188, `@react-three/fiber` 9.8, `@react-three/drei` 10.7 |
 | Состояние | Zustand 5 + `persist` (localStorage) |
 | UI | lucide-react, sonner |
+| Telegram-бот | Telegram Bot API (webhook в Route Handler), `@vercel/blob` для состояния |
 | Шрифты | `@fontsource-variable` (Unbounded, Manrope, JetBrains Mono) |
 | Служебные скрипты | `playwright-core` (пак-шоты, скриншоты), встроенный `fetch` (smoke) |
 
@@ -187,7 +223,7 @@ omut/
 │  │  ├─ cart/, checkout/, checkout/success/, compare/, favorites/
 │  │  ├─ selector/, configurator/
 │  │  ├─ journal/, journal/[slug]/, about/, contacts/
-│  ├─ api/orders/, api/orders/[id]/, api/contact/
+│  ├─ api/orders/, api/orders/[id]/, api/contact/, api/telegram/webhook/
 │  ├─ render/[slug]/          # служебная 3D-сцена для пак-шотов
 │  ├─ layout.tsx, not-found.tsx, sitemap.ts, robots.ts, manifest.ts, icon.svg, globals.css
 ├─ components/
@@ -195,7 +231,8 @@ omut/
 │  └─ three/                  # 3D-модели, текстуры, StageCanvas, LiveScene (акватория), геометрия
 ├─ lib/
 │  ├─ data/                   # 5 файлов каталога (rods, reels, lures, lines, tackle)
-│  ├─ commerce/               # типы, валидация, pricing, файловое хранилище, точка входа
+│  ├─ commerce/               # типы, валидация, pricing, файловое и memory-хранилище, точка входа
+│  ├─ telegram/               # бот заявок: Bot API, состояние в Blob/файле, карточки, команды
 │  ├─ store/shop-store.ts     # Zustand: корзина, избранное, сравнение, промокод, отзывы, …
 │  ├─ products.ts, collections.ts, articles.ts, selector.ts, configurator.ts, search.ts, seo.ts, …
 ├─ public/images/
@@ -316,6 +353,46 @@ omut/
 - `400` — некорректный JSON; `422` — ошибки полей (`fields`); `429` — больше 6 сообщений за 10 минут с одного IP; `500` — ошибка хранилища.
 
 Rate limit хранится в памяти процесса и сбрасывается при перезапуске — это осознанное упрощение демо (в продакшене см. `messages.ip_hash` в `supabase/schema.sql`).
+
+---
+
+## Telegram-бот заявок
+
+Бот `@omut_adminbot` присылает в Telegram новые заказы и обращения с сайта, чтобы заявки не терялись в демо-хранилище Vercel. Работает на Vercel как вебхук (`POST /api/telegram/webhook`), отдельный процесс не нужен.
+
+### Как это работает
+
+- **Администратор — первый, кто запустил бота.** Первое личное сообщение (или `/start`) в приватном чате при пустом `admin` записывает автора в состояние; для всех остальных бот отвечает отказом. `/start` из групп игнорируется, чтобы участник группы не мог перехватить заявки.
+- **Заявки с сайта.** После `POST /api/orders` и `POST /api/contact` (уже после ответа клиенту, через `after()`) заявка сохраняется в состояние и отправляется администратору карточкой с кнопкой «✅ Обработано». Если администратора ещё нет или Telegram недоступен, заявка остаётся в очереди `new` и придёт при первом `/start` или следующем `/requests`. Ошибки Telegram не влияют на ответ сайта.
+- **Кнопка «✅ Обработано»** меняет статус заявки на `done`, убирает клавиатуру и дописывает в карточку время отметки. Нажимать может только администратор.
+- **Хранилище.** На Vercel — приватный Vercel Blob `bot/state.json` (store `omut-bot-state`, OIDC через `BLOB_STORE_ID`), запись с оптимистичной блокировкой по ETag. Локально без Blob — `.data/telegram-state.json` (в `.gitignore`). История ограничена 150 последними заявками.
+
+| Команда | Кто может | Что делает |
+| --- | --- | --- |
+| `/start` | первый пользователь → админ; админ → приветствие | Подключить бота; новому админу сразу отправляются накопленные заявки |
+| `/requests` | админ | Показать до 10 новых заявок с кнопками «Обработано» |
+| `/status` | админ | Администратор, число новых/обработанных, сайт, тип хранилища |
+| `/help` | все | Справка по командам |
+
+Любое личное сообщение без команды от первого пользователя тоже назначает его администратором.
+
+### Переменные окружения
+
+| Переменная | Где нужна | Назначение |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Vercel Production | Токен от `@BotFather`; только серверная переменная. Без него уведомления выключены, сайт работает как обычно |
+| `TELEGRAM_WEBHOOK_SECRET` | Vercel Production | Секрет вебхука; сверяется с заголовком `X-Telegram-Bot-Api-Secret-Token` (timing-safe). Без него вебхук отвечает `401` |
+| `BLOB_STORE_ID` | Vercel (все окружения) | Приватный Blob store для состояния; добавляется автоматически при `vercel storage connect` |
+| `BLOB_READ_WRITE_TOKEN` | альтернатива | Статический токен Blob, если OIDC не используется |
+
+Если Blob не подключён (локальная разработка), состояние пишется в `.data/telegram-state.json`; для проверки логики без реального Telegram можно задать фиктивный `TELEGRAM_BOT_TOKEN` и `TELEGRAM_WEBHOOK_SECRET`.
+
+### Роуты
+
+- `POST /api/telegram/webhook` — обновления от Telegram (`message`, `callback_query`); без верного секрета — `401`; ошибки обработки — `500`, чтобы Telegram повторил доставку. `maxDuration = 30`.
+- `GET /api/telegram/webhook` — health-check `{ ok: true, service: "omut-telegram-bot", configured: boolean }`.
+
+Код: `lib/telegram/` (`api.ts` — вызовы Bot API, `store.ts` — состояние в Blob/файле, `format.ts` — HTML-карточки, `notify.ts` — постановка заявок в очередь, `handler.ts` — команды и кнопки).
 
 ---
 

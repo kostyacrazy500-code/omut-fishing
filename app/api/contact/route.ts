@@ -1,10 +1,13 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { getCommerce } from '@/lib/commerce';
 import { validateContact } from '@/lib/commerce/validate';
 import type { ApiResult, ContactMessage } from '@/lib/commerce/types';
+import { notifyContactMessage } from '@/lib/telegram/notify';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+// Leaves room for the post-response Telegram notification scheduled with after().
+export const maxDuration = 30;
 
 /** Tiny in-memory rate limiter: demo protection against accidental double-submits. */
 const WINDOW_MS = 10 * 60 * 1000;
@@ -71,6 +74,12 @@ export async function POST(request: Request) {
       ...result.value,
     };
     const saved = await commerce.messages.create(message);
+    // Push the message to the Telegram admin after the response is sent; never fail the form.
+    after(() => {
+      notifyContactMessage(saved).catch((error) => {
+        console.error('[telegram] contact notification failed', error);
+      });
+    });
     const body: ApiResult<{ message: ContactMessage }> = { ok: true, data: { message: saved } };
     return NextResponse.json(body, { status: 201 });
   } catch (error) {
